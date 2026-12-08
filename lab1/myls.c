@@ -27,21 +27,18 @@ typedef struct
 
 } content;
 
-content process_piece(struct dirent *entry, char* path, bool *ok)
+content process_piece(const char *name, const char *fullpath, bool *ok)
 {
     content piece;
     *ok = true;
-    char fullpath[PATH_MAX];
-    snprintf(fullpath, sizeof(fullpath), "%s/%s", path, entry->d_name);
-
     struct stat st;
     if (lstat(fullpath, &st) == -1) {
-        fprintf(stderr, "%s: Error reading stats of a file", PROGRAM_NAME);
+        fprintf(stderr, "%s: Error reading stats of a file\n", PROGRAM_NAME);
         *ok = false;
         return piece;
     }
 
-    strcpy(piece.name, entry->d_name);
+    snprintf(piece.name, sizeof(piece.name), "%s", name);
     piece.size   = st.st_size;
     piece.mode   = st.st_mode;
     piece.blocks = st.st_blocks;
@@ -186,15 +183,25 @@ int main(int argc, char** argv)
             }
         }
     
-    DIR *directory = opendir((optind < argc ? argv[optind]:"."));
+    const char *path = (optind < argc ? argv[optind]:".");
+    DIR *directory = opendir(path);
+
+    /* The argument is a file, not a directory */
+    if (directory == NULL && errno == ENOTDIR) {
+        bool ok;
+        content piece = process_piece(path, path, &ok);
+        if (!ok) return EXIT_FAILURE;
+        if (long_listing) print_long(&piece, 1, get_len_link(piece.links));
+        else printf("%s%s\033[0m\n", get_color(piece.mode), piece.name);
+        return EXIT_SUCCESS;
+    }
 
     if (directory == NULL) {
-        fprintf(stderr, "%s: cannot access '%s': No such file or directory\n", PROGRAM_NAME, argv[optind]);
+        fprintf(stderr, "%s: cannot access '%s': %s\n", PROGRAM_NAME, path, strerror(errno));
         return EXIT_FAILURE;
     }
 
     struct dirent *entry;
-    errno = 0;
 
     content *content_list = NULL;
     size_t cap = 0;
@@ -202,7 +209,8 @@ int main(int argc, char** argv)
     size_t len = 0;
     blkcnt_t total_blocks = 0;
 
-    while ((entry = readdir(directory)) != NULL) {
+    /* errno is cleared before every readdir(), other calls may set it */
+    while ((errno = 0, entry = readdir(directory)) != NULL) {
         if (len + 1 >= cap)
         {
             size_t new_cap = cap ? cap * 2 : 1;
@@ -221,8 +229,11 @@ int main(int argc, char** argv)
             continue;
         }
 
+        char fullpath[PATH_MAX];
+        snprintf(fullpath, sizeof(fullpath), "%s/%s", path, entry->d_name);
+
         bool ok;
-        content_list[len] = process_piece(entry, (optind < argc ? argv[optind]:"."), &ok);
+        content_list[len] = process_piece(entry->d_name, fullpath, &ok);
         if(!ok)
         {
             

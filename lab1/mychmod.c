@@ -23,7 +23,7 @@ typedef struct
 
 static bool parse_octal(const char *s, mode_t *out)
 {
-    if (s == NULL || *s == '\0')
+    if (s == NULL || *s < '0' || *s > '7')
         return false;
 
     char *end;
@@ -170,7 +170,7 @@ static mode_t apply_symbolic(mode_t mode, const symbolic_op *op, mode_t umask_va
         if (op->perm[2] || (op->capital_x && x_allowed))
             mask |= bits[c][2];
 
-        if (!op->who_given && op->op != '=')
+        if (!op->who_given)
             mask &= ~umask_val;
 
         switch (op->op)

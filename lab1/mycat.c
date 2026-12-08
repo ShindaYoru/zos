@@ -71,25 +71,17 @@ int main(int argc, char** argv)
             continue;
         }
 
-        char dest[2], line_start[20];
-        char* buffer = malloc(sizeof(char)*25);
-        char* buffer_original = buffer;
-
         /* Reading each character in the file and checking for EOF */
         while((chr = fgetc(fp)) != EOF)
         {
-            dest[0] = chr;
-            dest[1] = '\0';
-
             if(chr == '\n') is_eol = true;
-        
+
             if(number)
             {
                 if(next_numbered)
                 {
                     if(!(number_nonblank && is_eol)) {
-                        sprintf(line_start, "%6d\t", linenum);
-                        buffer = stpcpy(buffer, line_start);
+                        printf("%6d\t", linenum);
                         linenum++;
                         next_numbered = false;
                     }
@@ -98,19 +90,17 @@ int main(int argc, char** argv)
                 if(is_eol) next_numbered = true;
             }
 
-            if(show_ends)
-            {
-                if(is_eol)
-                {
-                    buffer = stpcpy(buffer, "$");
-                }
-            }
-            buffer = stpcpy(buffer, dest);
-            printf("%s", buffer_original);
+            if(show_ends && is_eol) putchar('$');
+
+            putchar(chr);
             is_eol = false;
-            buffer = buffer_original;
         }
-        free(buffer);
+        if (ferror(fp))
+        {
+            fprintf(stderr, "%s: %s: %s\n", PROGRAM_NAME, infile, strerror(errno));
+            exit_status = EXIT_FAILURE;
+            clearerr(fp);
+        }
         if (fp != stdin) fclose(fp);
         optind++;
     }

@@ -17,7 +17,7 @@ int main(int argc, char** argv)
     if (argc < 2)
     {
         fprintf(stderr, "%s: missing pattern\n", PROGRAM_NAME);
-        exit(EXIT_FAILURE);
+        exit(2);
     }
 
 
@@ -30,7 +30,7 @@ int main(int argc, char** argv)
         char errbuf[256];
         regerror(regcomp_status, &regex, errbuf, sizeof(errbuf));
         fprintf(stderr, "%s: %s\n", PROGRAM_NAME, errbuf);
-        exit(EXIT_FAILURE);
+        exit(2);
     }
 
     int first_file = 2;
@@ -89,14 +89,15 @@ int main(int argc, char** argv)
 
             if (chr == '\n')
             {
-                line[len] = '\0';
+                /* regexec() must not see '\n', otherwise '$' never matches */
+                line[len - 1] = '\0';
 
                 if (regexec(&regex, line, 0, NULL, 0) == 0)
                 {
                     if (multiple_files)
                         printf("%s:", display_name);
 
-                    fputs(line, stdout);
+                    puts(line);
                     matched = true;
                 }
 
@@ -114,9 +115,15 @@ int main(int argc, char** argv)
                 if (multiple_files)
                     printf("%s:", display_name);
 
-                fputs(line, stdout);
+                puts(line);
                 matched = true;
             }
+        }
+
+        if (ferror(fp))
+        {
+            fprintf(stderr, "%s: %s: %s\n", PROGRAM_NAME, display_name, strerror(errno));
+            had_error = true;
         }
 
         free(line);
