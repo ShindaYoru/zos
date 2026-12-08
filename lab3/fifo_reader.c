@@ -6,9 +6,10 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <signal.h>
 
 #define BUF_SIZE 128
-#define DELAY_SEC 5
+#define DELAY_SEC 10
 #define FIFO_PATH "lab6_fifo"
 
 /* Write current time as HH:MM:SS into buf */
@@ -22,6 +23,17 @@ void current_time(char *buf, size_t size)
     }
 }
 
+void remove_fifo(void)
+{
+    unlink(FIFO_PATH);
+}
+
+void on_signal(int signo)
+{
+    unlink(FIFO_PATH);
+    _exit(128 + signo);
+}
+
 int main()
 {
     char time_str[32];
@@ -33,6 +45,15 @@ int main()
         exit(EXIT_FAILURE);
     }
 
+    if (atexit(remove_fifo) != 0 ||
+        signal(SIGINT, on_signal) == SIG_ERR ||
+        signal(SIGTERM, on_signal) == SIG_ERR)
+    {
+        fprintf(stderr, "Cannot set cleanup handlers\n");
+        unlink(FIFO_PATH);
+        exit(EXIT_FAILURE);
+    }
+
     int fd = open(FIFO_PATH, O_RDONLY);
     if (fd == -1)
     {
@@ -40,8 +61,6 @@ int main()
         exit(EXIT_FAILURE);
     }
 
-    sleep(DELAY_SEC);
-    
     ssize_t n = read(fd, buffer, BUF_SIZE - 1);
     if (n == -1)
     {
@@ -51,12 +70,17 @@ int main()
     }
     buffer[n] = '\0';
     close(fd);
+    if (n == 0)
+    {
+        fprintf(stderr, "Reader: nothing was received\n");
+        exit(EXIT_FAILURE);
+    }
+
+    sleep(DELAY_SEC);
 
     current_time(time_str, sizeof(time_str));
     printf("Reader time: %s\n", time_str);
     printf("Reader received: %s\n", buffer);
 
-
-    unlink(FIFO_PATH);
     return 0;
 }

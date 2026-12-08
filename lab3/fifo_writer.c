@@ -5,7 +5,6 @@
 #include <time.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <sys/stat.h>
 
 #define BUF_SIZE 128
 #define FIFO_PATH "lab6_fifo"
@@ -17,7 +16,7 @@ void current_time(char *buf, size_t size)
     struct tm *tm_info = localtime(&now);
     if (tm_info == NULL || strftime(buf, size, "%H:%M:%S", tm_info) == 0)
     {
-        snprintf(buf, size, "time:error)");
+        snprintf(buf, size, "time:error");
     }
 }
 
@@ -26,19 +25,20 @@ int main()
     char time_str[32];
     char buffer[BUF_SIZE];
 
-    if (mkfifo(FIFO_PATH, 0600) == -1 && errno != EEXIST)
-    {
-        perror("mkfifo");
-        exit(EXIT_FAILURE);
-    }
-
     current_time(time_str, sizeof(time_str));
     snprintf(buffer, BUF_SIZE, "Writer time: %s, PID: %d", time_str, getpid());
 
     int fd = open(FIFO_PATH, O_WRONLY);
     if (fd == -1)
     {
-        perror("open");
+        if (errno == ENOENT)
+        {
+            fprintf(stderr, "No FIFO: start fifo_reader first\n");
+        }
+        else
+        {
+            perror("open");
+        }
         exit(EXIT_FAILURE);
     }
 
@@ -50,6 +50,5 @@ int main()
     }
     close(fd);
 
-    unlink(FIFO_PATH);
     return 0;
 }

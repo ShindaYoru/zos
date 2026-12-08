@@ -44,8 +44,6 @@ int main()
     {
         close(fd1[1]);
 
-        sleep(DELAY_SEC);
-
         ssize_t n = read(fd1[0], buffer, BUF_SIZE - 1);
         if (n == -1)
         {
@@ -54,6 +52,13 @@ int main()
         }
         buffer[n] = '\0';
         close(fd1[0]);
+        if (n == 0)
+        {
+            fprintf(stderr, "Child: nothing was received\n");
+            exit(EXIT_FAILURE);
+        }
+
+        sleep(DELAY_SEC);
 
         current_time(time_str, sizeof(time_str));
         printf("Child time: %s\n", time_str);
@@ -72,8 +77,14 @@ int main()
     }
     close(fd1[1]);
     int status = 0;
-    while (wait(&status) > 0)
+    if (wait(&status) == -1)
     {
+        perror("wait");
+        exit(EXIT_FAILURE);
+    }
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != EXIT_SUCCESS)
+    {
+        return EXIT_FAILURE;
     }
     return 0;
 }

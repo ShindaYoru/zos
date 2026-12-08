@@ -4,12 +4,10 @@
 #include <stdlib.h>
 #include <stdbool.h>
 #include <unistd.h>
-#include <fcntl.h>
 #include <errno.h>
 #include <string.h>
 #include <time.h>
 #include <sys/types.h>
-#include <sys/stat.h>
 #include <sys/ipc.h>
 #include <sys/shm.h>
 
@@ -21,6 +19,7 @@
 typedef struct
 {
     volatile unsigned seq;
+    volatile int finished;
     char message[MSG_SIZE];
 } shared_data;
 
@@ -32,33 +31,21 @@ int main(int argc, char** argv)
     (void)argc;
     (void)argv;
 
-    /* Preparing the marker file for ftok() */
-    int fd = open(SHM_FILE, O_CREAT | O_RDWR, 0666);
-    if (fd < 0)
-        {
-        fprintf(stderr, "%s: %s: %s\n", PROGRAM_NAME, SHM_FILE, strerror(errno));
-        exit(EXIT_FAILURE);
-        }
-    close(fd);
-
-    key_t key = ftok(SHM_FILE, PROJ_ID);
-    if (key < 0)
-        {
-        fprintf(stderr, "%s: %s: %s\n", PROGRAM_NAME, SHM_FILE, strerror(errno));
-        exit(EXIT_FAILURE);
-        }
-
-    /* Waiting for the sender to create the shared segment */
+    /* Waiting for the sender to create the file and the shared segment */
     int shm_id;
     while (true)
         {
-        shm_id = shmget(key, sizeof(shared_data), 0666);
-        if (shm_id >= 0)
-            break;
+        key_t key = ftok(SHM_FILE, PROJ_ID);
+        if (key != (key_t)-1)
+            {
+            shm_id = shmget(key, sizeof(shared_data), 0);
+            if (shm_id >= 0)
+                break;
+            }
 
         if (errno != ENOENT)
             {
-            fprintf(stderr, "%s: shmget: %s\n", PROGRAM_NAME, strerror(errno));
+            fprintf(stderr, "%s: %s: %s\n", PROGRAM_NAME, SHM_FILE, strerror(errno));
             exit(EXIT_FAILURE);
             }
 
@@ -66,7 +53,7 @@ int main(int argc, char** argv)
         nanosleep(&req, NULL);
         }
 
-    shared_data *shm_ptr = (shared_data *)shmat(shm_id, NULL, 0);
+    shared_data *shm_ptr = (shared_data *)shmat(shm_id, NULL, SHM_RDONLY);
     if (shm_ptr == (void *)-1)
         {
         fprintf(stderr, "%s: shmat: %s\n", PROGRAM_NAME, strerror(errno));
@@ -74,7 +61,7 @@ int main(int argc, char** argv)
         }
 
     /* Main loop */
-    while (true)
+    while (!shm_ptr->finished)
         {
         char local[MSG_SIZE];
         unsigned s1, s2;
@@ -84,10 +71,17 @@ int main(int argc, char** argv)
             {
             s1 = shm_ptr->seq;
             if (s1 & 1u)
+                {
+                /* The sender is writing (or was killed while writing) */
+                struct timespec wait_req = {0, 1000000};
+                nanosleep(&wait_req, NULL);
                 continue;
+                }
+            __sync_synchronize();
 
             memcpy(local, shm_ptr->message, MSG_SIZE);
 
+            __sync_synchronize();
             s2 = shm_ptr->seq;
             if (s1 == s2)
                 break;
@@ -109,6 +103,9 @@ int main(int argc, char** argv)
         struct timespec req = {0, 500000000};
         nanosleep(&req, NULL);
         }
+
+    printf("%s: sender has stopped\n", PROGRAM_NAME);
+    shmdt(shm_ptr);
 
     return exit_status;
 }

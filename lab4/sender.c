@@ -1,4 +1,4 @@
-#define _POSIX_C_SOURCE 200809L
+#define _DEFAULT_SOURCE
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,18 +13,27 @@
 #include <sys/stat.h>
 #include <sys/ipc.h>
 #include <sys/shm.h>
+#include <sys/file.h>
 
 #define PROGRAM_NAME "prak7_sender"
 #define SHM_FILE     "/tmp/prak7_shm_key"
-#define PID_FILE     "/tmp/prak7_sender.pid"
 #define PROJ_ID      'P'
 #define MSG_SIZE     128
 
 typedef struct
 {
     volatile unsigned seq;
+    volatile int finished;
     char message[MSG_SIZE];
 } shared_data;
+
+static volatile sig_atomic_t stop = 0;
+
+static void on_signal(int signo)
+{
+    (void)signo;
+    stop = 1;
+}
 
 int main(int argc, char** argv)
 {
@@ -34,39 +43,33 @@ int main(int argc, char** argv)
     (void)argc;
     (void)argv;
 
-    /* Checking that sender is not already running */
-    FILE *pid_fp = fopen(PID_FILE, "r");
-    if (pid_fp != NULL)
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = on_signal;
+    sigemptyset(&sa.sa_mask);
+    if (sigaction(SIGINT, &sa, NULL) == -1 || sigaction(SIGTERM, &sa, NULL) == -1)
         {
-        int other_pid = 0;
-        int n = fscanf(pid_fp, "%d", &other_pid);
-        fclose(pid_fp);
-        if (n == 1 && other_pid > 0 && kill((pid_t)other_pid, 0) == 0)
-            {
-            fprintf(stderr, "%s: sender is already running (pid %d)\n",
-                    PROGRAM_NAME, other_pid);
-            exit(EXIT_FAILURE);
-            }
-        }
-
-    /* Saving our pid to the file */
-    pid_fp = fopen(PID_FILE, "w");
-    if (pid_fp == NULL)
-        {
-        fprintf(stderr, "%s: %s: %s\n", PROGRAM_NAME, PID_FILE, strerror(errno));
+        fprintf(stderr, "%s: sigaction: %s\n", PROGRAM_NAME, strerror(errno));
         exit(EXIT_FAILURE);
         }
-    fprintf(pid_fp, "%d\n", (int)getpid());
-    fclose(pid_fp);
 
-    /* Preparing the marker file for ftok() */
-    int fd = open(SHM_FILE, O_CREAT | O_RDWR, 0666);
+
+    int fd = open(SHM_FILE, O_CREAT | O_RDWR, 0644);
     if (fd < 0)
         {
         fprintf(stderr, "%s: %s: %s\n", PROGRAM_NAME, SHM_FILE, strerror(errno));
         exit(EXIT_FAILURE);
         }
-    close(fd);
+
+
+    if (flock(fd, LOCK_EX | LOCK_NB) == -1)
+        {
+        if (errno == EWOULDBLOCK)
+            fprintf(stderr, "%s: sender is already running\n", PROGRAM_NAME);
+        else
+            fprintf(stderr, "%s: flock: %s\n", PROGRAM_NAME, strerror(errno));
+        exit(EXIT_FAILURE);
+        }
 
     /* Creating the shared memory segment */
     key_t key = ftok(SHM_FILE, PROJ_ID);
@@ -91,10 +94,11 @@ int main(int argc, char** argv)
         }
 
     shm_ptr->seq = 0;
+    shm_ptr->finished = 0;
     shm_ptr->message[0] = '\0';
 
     /* Main loop */
-    while (true)
+    while (!stop)
         {
         time_t now = time(NULL);
         struct tm tm_now;
@@ -113,6 +117,20 @@ int main(int argc, char** argv)
 
         sleep(1);
         }
+
+    shm_ptr->finished = 1;
+
+    if (shmdt(shm_ptr) == -1)
+        {
+        fprintf(stderr, "%s: shmdt: %s\n", PROGRAM_NAME, strerror(errno));
+        exit_status = EXIT_FAILURE;
+        }
+    if (shmctl(shm_id, IPC_RMID, NULL) == -1)
+        {
+        fprintf(stderr, "%s: shmctl: %s\n", PROGRAM_NAME, strerror(errno));
+        exit_status = EXIT_FAILURE;
+        }
+    close(fd);
 
     return exit_status;
 }
