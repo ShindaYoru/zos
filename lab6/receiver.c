@@ -16,7 +16,8 @@
 
 #define PROGRAM_NAME "prak9_receiver"
 
-static int sem_change(int sem_id, short op)
+/* op = -1 takes the semaphore, op = 1 releases it */
+int sem_change(int sem_id, short op)
 {
     struct sembuf sb = {0, op, SEM_UNDO};
     return semop(sem_id, &sb, 1);
@@ -55,6 +56,7 @@ int main()
             break;
         }
 
+        /* Reading and printing are both done under the semaphore */
         if (strncmp(last, shared, MSG_SIZE) != 0)
         {
             snprintf(last, MSG_SIZE, "%s", shared);
@@ -75,6 +77,7 @@ int main()
         usleep(200000);
     }
 
+    /* EIDRM or EINVAL mean that the sender removed the semaphore */
     if (errno != EIDRM && errno != EINVAL)
     {
         fprintf(stderr, "%s: semop: %s\n", PROGRAM_NAME, strerror(errno));

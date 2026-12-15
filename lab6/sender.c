@@ -21,6 +21,7 @@
 
 #define DELAY_SEC 3
 
+/* Must be declared by the program, see man semctl */
 union semun
 {
     int val;
@@ -28,21 +29,23 @@ union semun
     unsigned short *array;
 };
 
-static volatile sig_atomic_t stop = 0;
+volatile sig_atomic_t stop = 0;
 
-static void on_signal(int signo)
+void on_signal(int signo)
 {
     (void)signo;
     stop = 1;
 }
 
-static void fail(const char *what)
+void fail(const char *what)
 {
     fprintf(stderr, "%s: %s: %s\n", PROGRAM_NAME, what, strerror(errno));
     exit(EXIT_FAILURE);
 }
 
-static int sem_change(int sem_id, short op)
+/* op = -1 takes the semaphore, op = 1 releases it.
+   SEM_UNDO releases it if the process dies while holding it */
+int sem_change(int sem_id, short op)
 {
     struct sembuf sb = {0, op, SEM_UNDO};
     return semop(sem_id, &sb, 1);
@@ -59,6 +62,7 @@ int main()
         fail("sigaction");
     }
 
+    /* The file for ftok() is also a lock against a second sender */
     int fd = open(KEY_FILE, O_CREAT | O_RDWR, 0644);
     if (fd == -1)
     {
@@ -91,6 +95,7 @@ int main()
         fail("shmat");
     }
 
+    /* A new semaphore gets value 1. An old one (after kill -9) is reused */
     int sem_id = semget(key, 1, IPC_CREAT | IPC_EXCL | 0666);
     if (sem_id != -1)
     {
@@ -130,6 +135,7 @@ int main()
         sleep(DELAY_SEC);
     }
 
+    /* Removing the semaphore also tells the receivers to stop */
     shmdt(shared);
     if (shmctl(shm_id, IPC_RMID, NULL) == -1)
     {

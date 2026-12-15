@@ -14,11 +14,12 @@
 #define BUF_SIZE     32
 #define RECORD_COUNT 10
 
-static char shared_array[BUF_SIZE] = "0";
-static bool finished = false;
-static sem_t semaphore;
+/* Shared data, accessed only while the semaphore is taken */
+char shared_array[BUF_SIZE] = "0";
+bool finished = false;
+sem_t semaphore;
 
-static void lock(void)
+void lock(void)
 {
     while (sem_wait(&semaphore) == -1)
     {
@@ -30,7 +31,7 @@ static void lock(void)
     }
 }
 
-static void unlock(void)
+void unlock(void)
 {
     if (sem_post(&semaphore) == -1)
     {
@@ -39,7 +40,8 @@ static void unlock(void)
     }
 }
 
-static void check(int error, const char *what)
+/* pthread functions return the error code and do not set errno */
+void check(int error, const char *what)
 {
     if (error != 0)
     {
@@ -52,6 +54,7 @@ void *writer(void *arg)
 {
     (void)arg;
 
+    /* Main loop */
     for (int record = 1; record <= RECORD_COUNT; record++)
     {
         lock();
@@ -73,6 +76,7 @@ void *reader(void *arg)
     long tid = syscall(SYS_gettid);
     bool last = false;
 
+    /* Main loop */
     while (!last)
     {
         lock();
@@ -93,12 +97,14 @@ int main()
     pthread_t writer_thread;
     pthread_t reader_thread;
 
+    /* 0 - shared between threads, 1 - initial value (free) */
     if (sem_init(&semaphore, 0, 1) == -1)
     {
         fprintf(stderr, "%s: sem_init: %s\n", PROGRAM_NAME, strerror(errno));
         exit(EXIT_FAILURE);
     }
 
+    /* Make threads and wait */
     check(pthread_create(&writer_thread, NULL, writer, NULL), "pthread_create");
     check(pthread_create(&reader_thread, NULL, reader, NULL), "pthread_create");
 
