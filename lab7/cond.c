@@ -14,14 +14,12 @@
 #define RECORD_COUNT 10
 #define DELAY_SEC    1
 
-/* Shared data, protected by the mutex */
 char shared_array[BUF_SIZE] = "0";
 bool finished = false;
 unsigned record = 0;
 pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
 pthread_cond_t cond = PTHREAD_COND_INITIALIZER;
 
-/* pthread functions return the error code and do not set errno */
 void check(int error, const char *what)
 {
     if (error != 0)
